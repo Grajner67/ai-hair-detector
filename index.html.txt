@@ -1,0 +1,356 @@
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Hair Detector</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #101827;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+}
+
+header {
+    padding: 25px;
+    background: #19263a;
+}
+
+h1 { margin: 0; color: #55d6ff; }
+
+.container {
+    max-width: 650px;
+    margin: 25px auto;
+    padding: 20px;
+}
+
+.panel {
+    background: #1c2b40;
+    padding: 20px;
+    border-radius: 16px;
+    margin-bottom: 18px;
+}
+
+input {
+    width: 100%;
+    padding: 12px;
+    border-radius: 8px;
+    border: 0;
+    margin: 10px 0;
+}
+
+button {
+    background: #168bd0;
+    color: white;
+    border: 0;
+    padding: 14px 20px;
+    border-radius: 9px;
+    margin: 6px;
+    cursor: pointer;
+    font-size: 15px;
+}
+
+button:hover { background: #0874b5; }
+
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+#camera {
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 12px;
+}
+
+#camera canvas {
+    max-width: 100%;
+    height: auto;
+}
+
+#result {
+    font-size: 32px;
+    font-weight: bold;
+    margin: 15px;
+}
+
+#confidence {
+    font-size: 20px;
+    color: #55d6ff;
+}
+
+.status { color: #a9bdd3; }
+.green { color: #40e69a; }
+.red { color: #ff6868; }
+
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>AI HAIR DETECTOR</h1>
+<p>Inteligentny wykrywacz włosów</p>
+</header>
+
+<div class="container">
+
+<div class="panel">
+<h2>1. Model sztucznej inteligencji</h2>
+
+<input id="modelURL"
+placeholder="Wklej adres modelu Teachable Machine">
+
+<button onclick="loadModel()">ZAŁADUJ MODEL AI</button>
+
+<p id="modelStatus" class="status">Model niezaładowany</p>
+</div>
+
+<div class="panel">
+<h2>2. Kamera laptopa</h2>
+
+<div id="camera">
+<p class="status">Kamera wyłączona</p>
+</div>
+
+<button onclick="startCamera()" id="startBtn">
+URUCHOM KAMERĘ
+</button>
+
+<button onclick="stopCamera()" id="stopBtn" disabled>
+ZATRZYMAJ
+</button>
+</div>
+
+<div class="panel">
+<h2>3. Wynik analizy AI</h2>
+
+<div id="result">OCZEKIWANIE</div>
+
+<div id="confidence">-- %</div>
+
+<p id="description" class="status">
+Uruchom kamerę, aby rozpocząć analizę.
+</p>
+</div>
+
+<div class="panel">
+<h2>4. Połączenie z micro:bitem</h2>
+
+<button onclick="connectUSB()" id="usbBtn">
+POŁĄCZ MICRO:BIT USB
+</button>
+
+<p id="usbStatus" class="status">
+Micro:bit niepodłączony
+</p>
+
+<p class="status">
+Dane są przesyłane przez USB.
+</p>
+</div>
+
+</div>
+
+<script>
+let model = null;
+let webcam = null;
+let running = false;
+let port = null;
+let writer = null;
+let lastSent = "";
+
+const cameraDiv = document.getElementById("camera");
+
+async function loadModel() {
+    try {
+        let url = document.getElementById("modelURL")
+            .value.trim();
+
+        if (!url) {
+            alert("Wklej adres modelu AI!");
+            return;
+        }
+
+        if (!url.endsWith("/")) url += "/";
+
+        document.getElementById("modelStatus").textContent =
+            "Ładowanie modelu...";
+
+        model = await tmImage.load(
+            url + "model.json",
+            url + "metadata.json"
+        );
+
+        document.getElementById("modelStatus").textContent =
+            "Model AI załadowany!";
+
+    } catch (e) {
+        console.error(e);
+        document.getElementById("modelStatus").textContent =
+            "Błąd ładowania modelu!";
+    }
+}
+
+async function startCamera() {
+    try {
+        if (!model) {
+            alert("Najpierw załaduj model AI!");
+            return;
+        }
+
+        webcam = new tmImage.Webcam(400, 400, true);
+
+        await webcam.setup();
+        await webcam.play();
+
+        cameraDiv.innerHTML = "";
+        cameraDiv.appendChild(webcam.canvas);
+
+        running = true;
+
+        document.getElementById("startBtn").disabled = true;
+        document.getElementById("stopBtn").disabled = false;
+
+        loop();
+
+    } catch (e) {
+        console.error(e);
+        alert("Nie udało się uruchomić kamery. Sprawdź uprawnienia.");
+    }
+}
+
+async function loop() {
+    if (!running) return;
+
+    webcam.update();
+
+    const predictions = await model.predict(webcam.canvas);
+
+    predictions.sort((a, b) =>
+        b.probability - a.probability
+    );
+
+    const best = predictions[0];
+
+    const label = best.className
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase();
+
+    const confidence = best.probability;
+
+    let result = "NIE_WIEM";
+
+    if (confidence >= 0.75) {
+        if (label.includes("LYSY")) {
+            result = "LYSY";
+        } else if (label.includes("WLOSY")) {
+            result = "WLOSY";
+        }
+    }
+
+    const resultDiv = document.getElementById("result");
+    const confidenceDiv = document.getElementById("confidence");
+    const description = document.getElementById("description");
+
+    if (result === "LYSY") {
+        resultDiv.textContent = "ŁYSA GŁOWA";
+        resultDiv.className = "red";
+        description.textContent = "AI rozpoznało wygląd bez włosów.";
+    } else if (result === "WLOSY") {
+        resultDiv.textContent = "MA WŁOSY";
+        resultDiv.className = "green";
+        description.textContent = "AI rozpoznało widoczne włosy.";
+    } else {
+        resultDiv.textContent = "NIE WIEM";
+        resultDiv.className = "";
+        description.textContent = "AI nie jest wystarczająco pewne.";
+    }
+
+    confidenceDiv.textContent =
+        (confidence * 100).toFixed(1) + "%";
+
+    await sendUSB(result);
+
+    requestAnimationFrame(loop);
+}
+
+async function sendUSB(result) {
+    if (!writer || result === lastSent) return;
+
+    try {
+        await writer.write(
+            new TextEncoder().encode(result + "\n")
+        );
+
+        lastSent = result;
+
+    } catch (e) {
+        console.error("Błąd USB:", e);
+    }
+}
+
+async function connectUSB() {
+    try {
+        if (!("serial" in navigator)) {
+            alert("Użyj Google Chrome lub Microsoft Edge.");
+            return;
+        }
+
+        port = await navigator.serial.requestPort();
+
+        await port.open({ baudRate: 115200 });
+
+        writer = port.writable.getWriter();
+
+        document.getElementById("usbStatus").textContent =
+            "Micro:bit połączony przez USB!";
+
+        document.getElementById("usbStatus").className =
+            "green";
+
+        document.getElementById("usbBtn").disabled = true;
+
+        lastSent = "";
+
+    } catch (e) {
+        console.error(e);
+        document.getElementById("usbStatus").textContent =
+            "Nie udało się połączyć.";
+    }
+}
+
+async function stopCamera() {
+    running = false;
+
+    if (webcam) {
+        webcam.stop();
+        webcam = null;
+    }
+
+    cameraDiv.innerHTML = "<p>Kamera wyłączona</p>";
+
+    document.getElementById("startBtn").disabled = false;
+    document.getElementById("stopBtn").disabled = true;
+}
+
+window.addEventListener("beforeunload", async () => {
+    if (webcam) webcam.stop();
+    if (writer) writer.releaseLock();
+    if (port) await port.close();
+});
+</script>
+
+</body>
+</html>
