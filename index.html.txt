@@ -109,7 +109,7 @@ button:disabled {
 <h2>1. Model sztucznej inteligencji</h2>
 
 <input id="modelURL"
-placeholder="Wklej adres modelu Teachable Machine">
+placeholder="https://teachablemachine.withgoogle.com/models/H4FT2T4VE/">
 
 <button onclick="loadModel()">ZAŁADUJ MODEL AI</button>
 
